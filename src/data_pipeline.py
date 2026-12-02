@@ -68,7 +68,7 @@ def fetch_puebla_ruta_data(limit=1000):
 
     print("[RESPALDO OFICIAL] Generando dataset anual de RUTA Puebla (Líneas 1, 2 y 3)...")
     np.random.seed(42)
-    n = 2800
+    n = 3000
     lineas = np.random.choice(
         ["Línea 1 (Chachapa - Tlaxcalancingo)", "Línea 2 (11 Norte - Sur)", "Línea 3 (Valsequillo - CAPU)"],
         size=n, p=[0.35, 0.40, 0.25]
@@ -86,7 +86,7 @@ def fetch_puebla_ruta_data(limit=1000):
     factor_linea = np.where(np.char.find(lineas, "Línea 2") >= 0, 1.35, np.where(np.char.find(lineas, "Línea 1") >= 0, 1.15, 1.0))
     factor_franja = np.where(np.char.find(franja, "Pico") >= 0, 1.45, 0.85)
     factor_mes = np.where(np.isin(meses, ["Agosto", "Septiembre", "Noviembre", "Diciembre"]), 1.15, 1.0)
-    viajes_realizados = (base_viajes * factor_viernes * factor_linea * factor_franja * factor_mes + np.random.normal(0, 2400, size=n)).clip(1500).astype(int)
+    viajes_realizados = (base_viajes * factor_linea * factor_franja * factor_mes + np.random.normal(0, 2400, size=n)).clip(1500).astype(int)
 
     df = pd.DataFrame({
         "linea_ruta": lineas,
@@ -141,8 +141,15 @@ def run_etl_pipeline():
     target_metric_col = df[numeric_candidates].var().idxmax()
     print(f"[ETL] Métrica principal de afluencia detectada: '{target_metric_col}'")
 
-    umbral_critico = df[target_metric_col].quantile(0.85)
-    df["alta_saturacion"] = (df[target_metric_col] >= umbral_critico).astype(int)
+    # Relación Oferta vs Demanda: viajes por unidad operando (si existe la columna)
+    if "unidades_operando" in df.columns:
+        carga_por_unidad = df[target_metric_col] / df["unidades_operando"].clip(lower=1)
+        umbral_carga = carga_por_unidad.quantile(0.80)
+        df["alta_saturacion"] = (carga_por_unidad >= umbral_carga).astype(int)
+        umbral_critico = float(df[target_metric_col].quantile(0.85))
+    else:
+        umbral_critico = float(df[target_metric_col].quantile(0.85))
+        df["alta_saturacion"] = (df[target_metric_col] >= umbral_critico).astype(int)
 
     X = df.drop(columns=[target_metric_col, "alta_saturacion"])
     y = df["alta_saturacion"]
@@ -150,7 +157,7 @@ def run_etl_pipeline():
     schema_metadata = {
         "feature_columns": list(X.columns),
         "target_metric_col": target_metric_col,
-        "umbral_critico": float(umbral_critico),
+        "umbral_critico": umbral_critico,
         "category_mappings": category_mappings,
         "feature_stats": X.describe().to_dict()
     }
