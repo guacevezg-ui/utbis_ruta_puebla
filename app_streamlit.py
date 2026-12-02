@@ -148,22 +148,26 @@ with tab_simulador:
                         if len(df_dia) >= 10:
                             df_filtrado = df_dia
 
-                    viajes_franja_sel = df_filtrado[target_col].mean()
-                    if "franja_horaria" in df_filtrado.columns and "franja_horaria" in selected_labels:
-                        df_franja_exacta = df_filtrado[df_filtrado["franja_horaria"] == selected_labels["franja_horaria"]]
+                    df_escenario = df_filtrado.copy()
+                    if "mes_del_año" in df_escenario.columns and "mes_del_año" in selected_labels:
+                        df_mes = df_escenario[df_escenario["mes_del_año"] == selected_labels["mes_del_año"]]
+                        if len(df_mes) >= 5:
+                            df_escenario = df_mes
+
+                    viajes_franja_sel = df_escenario[target_col].mean()
+                    if "franja_horaria" in df_escenario.columns and "franja_horaria" in selected_labels:
+                        df_franja_exacta = df_escenario[df_escenario["franja_horaria"] == selected_labels["franja_horaria"]]
                         if len(df_franja_exacta) > 0:
                             viajes_franja_sel = df_franja_exacta[target_col].mean()
 
-                    viajes_pico_linea = df_filtrado.groupby("franja_horaria")[target_col].mean().max() if "franja_horaria" in df_filtrado.columns else viajes_franja_sel
-                    viajes_eval = max(viajes_franja_sel, viajes_pico_linea) if prob_pct > 35 else viajes_franja_sel
-                    pasajeros_por_bus_est = (viajes_eval / vueltas_por_franja) / unidades_sim
-                    unidades_requeridas = int(np.ceil((viajes_eval / vueltas_por_franja) / umbral_unidad))
-                    refuerzo_necesario = max(1 if prob_pct > 35 else 0, unidades_requeridas - int(unidades_sim))
+                    pasajeros_por_bus_est = (viajes_franja_sel / vueltas_por_franja) / unidades_sim
+                    unidades_requeridas = int(np.ceil((viajes_franja_sel / vueltas_por_franja) / umbral_unidad))
+                    refuerzo_necesario = max(0, unidades_requeridas - int(unidades_sim))
 
-                    if prob_pct > 65:
+                    if refuerzo_necesario > 0 and prob_pct > 50:
                         st.error(f"🚨 **Alerta Crítica (Registro #{pred_res['id_registro']}):** Carga estimada de **{pasajeros_por_bus_est:.0f} pas/unidad** (límite: 160). **Acción sugerida:** Despachar **+{refuerzo_necesario} unidades de refuerzo** (total: {unidades_requeridas} unidades).")
                     elif prob_pct > 35:
-                        st.warning(f"⚠️ **Precaución — Riesgo Medio (Registro #{pred_res['id_registro']}):** Carga estimada de **{pasajeros_por_bus_est:.0f} pas/unidad**. Se sugiere preparar **+{max(1, refuerzo_necesario)} unidades de reserva**.")
+                        st.warning(f"⚠️ **Precaución — Riesgo Medio (Registro #{pred_res['id_registro']}):** Carga estimada de **{pasajeros_por_bus_est:.0f} pas/unidad** (límite: 160). Operación cercana al límite; mantener unidades de reserva en patio.")
                     else:
                         st.success(f"✅ **Operación Normal (Registro #{pred_res['id_registro']}):** Carga estimada de **{pasajeros_por_bus_est:.0f} pas/unidad**, dentro de la capacidad física instalada (160 pas/unidad).")
 

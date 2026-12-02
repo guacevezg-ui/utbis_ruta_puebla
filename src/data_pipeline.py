@@ -143,8 +143,8 @@ def run_etl_pipeline():
 
     # Relación Oferta vs Demanda: viajes por unidad operando (si existe la columna)
     if "unidades_operando" in df.columns:
-        carga_por_unidad = df[target_metric_col] / df["unidades_operando"].clip(lower=1)
-        umbral_carga = carga_por_unidad.quantile(0.80)
+        carga_por_unidad = (df[target_metric_col] / 10.0) / df["unidades_operando"].clip(lower=1)
+        umbral_carga = 160.0
         df["alta_saturacion"] = (carga_por_unidad >= umbral_carga).astype(int)
         umbral_critico = float(df[target_metric_col].quantile(0.85))
     else:
