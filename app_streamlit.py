@@ -174,11 +174,12 @@ with tab1:
                             df_filtrado = df_ref.copy()
                             titulo_grafica = "Carga por Unidad: Histórico vs. Escenario"
 
+                        vueltas_por_franja = 10.0
                         if "unidades_operando" in df_filtrado.columns and "unidades_operando" in selected_labels:
-                            df_filtrado["carga_hist"] = df_filtrado[target_col] / df_filtrado["unidades_operando"].clip(lower=1)
+                            df_filtrado["carga_hist"] = (df_filtrado[target_col] / vueltas_por_franja) / df_filtrado["unidades_operando"].clip(lower=1)
                             unidades_sim = max(float(selected_labels["unidades_operando"]), 1.0)
                         else:
-                            df_filtrado["carga_hist"] = df_filtrado[target_col]
+                            df_filtrado["carga_hist"] = df_filtrado[target_col] / vueltas_por_franja
                             unidades_sim = 1.0
 
                         agrupador = "franja_horaria" if "franja_horaria" in df_filtrado.columns else df_filtrado.select_dtypes(include=["object"]).columns[0]
@@ -186,11 +187,11 @@ with tab1:
                             viajes_prom=(target_col, "mean"),
                             carga_hist=("carga_hist", "mean")
                         )
-                        df_comp["carga_simulada"] = df_comp["viajes_prom"] / unidades_sim
+                        df_comp["carga_simulada"] = (df_comp["viajes_prom"] / vueltas_por_franja) / unidades_sim
                         df_comp = df_comp.sort_values(by="carga_simulada", ascending=False)
                         df_comp["Franja"] = df_comp[agrupador].str.split(" ").str[0] + " " + df_comp[agrupador].str.split(" ").str[1].fillna("")
 
-                        umbral_unidad = float(df_filtrado["carga_hist"].quantile(0.80))
+                        umbral_unidad = 160.0
 
                         fig_pred = go.Figure()
                         fig_pred.add_trace(go.Bar(
