@@ -165,31 +165,68 @@ with tab1:
                     with col_bar:
                         df_ref = pd.read_csv("data/ruta_puebla_bronze.csv")
                         target_col = schema["target_metric_col"]
-                        umbral = schema["umbral_critico"]
 
                         if "linea_ruta" in df_ref.columns and "linea_ruta" in selected_labels:
                             linea_sel = selected_labels["linea_ruta"]
-                            df_filtrado = df_ref[df_ref["linea_ruta"] == linea_sel]
-                            titulo_grafica = f"Demanda Ordenada por Franja — {linea_sel}"
+                            df_filtrado = df_ref[df_ref["linea_ruta"] == linea_sel].copy()
+                            titulo_grafica = f"Carga por Unidad: Histórico vs. Escenario ({linea_sel.split()[0]} {linea_sel.split()[1]})"
                         else:
-                            df_filtrado = df_ref
-                            titulo_grafica = "Demanda Promedio Ordenada"
+                            df_filtrado = df_ref.copy()
+                            titulo_grafica = "Carga por Unidad: Histórico vs. Escenario"
+
+                        if "unidades_operando" in df_filtrado.columns and "unidades_operando" in selected_labels:
+                            df_filtrado["carga_hist"] = df_filtrado[target_col] / df_filtrado["unidades_operando"].clip(lower=1)
+                            unidades_sim = max(float(selected_labels["unidades_operando"]), 1.0)
+                        else:
+                            df_filtrado["carga_hist"] = df_filtrado[target_col]
+                            unidades_sim = 1.0
 
                         agrupador = "franja_horaria" if "franja_horaria" in df_filtrado.columns else df_filtrado.select_dtypes(include=["object"]).columns[0]
-                        df_sorted = df_filtrado.groupby(agrupador, as_index=False)[target_col].mean().sort_values(by=target_col, ascending=True)
-                        df_sorted[target_col] = df_sorted[target_col].round(0)
-
-                        fig_pred = px.bar(
-                            df_sorted, x=target_col, y=agrupador, orientation="h", text=target_col,
-                            color=target_col, color_continuous_scale=["#38BDF8", "#2563EB", "#EF4444"], title=titulo_grafica
+                        df_comp = df_filtrado.groupby(agrupador, as_index=False).agg(
+                            viajes_prom=(target_col, "mean"),
+                            carga_hist=("carga_hist", "mean")
                         )
-                        fig_pred.add_vline(x=umbral, line_dash="dash", line_color="#EF4444", annotation_text=f"Umbral ({umbral:,.0f})")
-                        fig_pred.update_traces(texttemplate="%{text:,.0f}", textposition="outside")
+                        df_comp["carga_simulada"] = df_comp["viajes_prom"] / unidades_sim
+                        df_comp = df_comp.sort_values(by="carga_simulada", ascending=False)
+                        df_comp["Franja"] = df_comp[agrupador].str.split(" ").str[0] + " " + df_comp[agrupador].str.split(" ").str[1].fillna("")
+
+                        umbral_unidad = float(df_filtrado["carga_hist"].quantile(0.80))
+
+                        fig_pred = go.Figure()
+                        fig_pred.add_trace(go.Bar(
+                            name="Promedio Histórico",
+                            x=df_comp["Franja"],
+                            y=df_comp["carga_hist"].round(0),
+                            marker_color="#38BDF8",
+                            text=df_comp["carga_hist"].round(0),
+                            textposition="outside"
+                        ))
+                        fig_pred.add_trace(go.Bar(
+                            name=f"Tu Escenario ({int(unidades_sim)} unid.)",
+                            x=df_comp["Franja"],
+                            y=df_comp["carga_simulada"].round(0),
+                            marker_color="#F59E0B" if prob_pct <= 65 else "#EF4444",
+                            text=df_comp["carga_simulada"].round(0),
+                            textposition="outside"
+                        ))
+                        fig_pred.add_hline(
+                            y=umbral_unidad,
+                            line_dash="dash",
+                            line_color="#EF4444",
+                            annotation_text=f"Límite Crítico ({umbral_unidad:,.0f} pas/unid)",
+                            annotation_position="top right"
+                        )
                         fig_pred.update_layout(
-                            paper_bgcolor="#0E1117", plot_bgcolor="#161B22",
-                            font=dict(color="#F8FAFC"), coloraxis_showscale=False,
-                            height=320, margin=dict(t=50, b=20, l=10, r=40),
-                            xaxis_title="Viajes Promedio", yaxis_title=""
+                            barmode="group",
+                            title=titulo_grafica,
+                            paper_bgcolor="#0E1117",
+                            plot_bgcolor="#161B22",
+                            font=dict(color="#F8FAFC"),
+                            height=340,
+                            margin=dict(t=55, b=30, l=20, r=20),
+                            yaxis_title="Pasajeros / Unidad",
+                            xaxis_title="",
+                            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1)
                         )
                         st.plotly_chart(fig_pred, use_container_width=True)
         else:
