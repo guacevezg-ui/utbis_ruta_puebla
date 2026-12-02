@@ -1,40 +1,85 @@
-# Importa Streamlit para interfaz web, Requests para peticiones HTTP, Pandas y Plotly para visualización
 import streamlit as st
 import requests
 import pandas as pd
 import plotly.express as px
 
-# Configura el título de la pestaña del navegador, ícono y disposición de pantalla completa
-st.set_page_config(page_title="Movilidad RUTA Puebla - UTBIS", page_icon="🚌", layout="wide")
+st.set_page_config(
+    page_title="RUTA Puebla // Sistema Predictivo",
+    page_icon="🚌",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
 
-# Renderiza el encabezado principal y la narrativa alineada con los criterios SEAES
-st.title("🚌 Analítica Predictiva de Movilidad Urbana — RUTA Puebla")
 st.markdown("""
-**Criterios Transversales SEAES: Responsabilidad Social e Inclusión.**  
-Sistema basado en datos oficiales de **Carreteras de Cuota Puebla (2do Trimestre 2024)** para anticipar 
-escenarios de saturación crítica en la Red Urbana de Transporte Articulado (RUTA) y optimizar la asignación de unidades.
-""")
+<style>
+    div[data-testid="metric-container"] {
+        background-color: #1F2328;
+        border: 2px solid #F4F1EA;
+        box-shadow: 4px 4px 0px #FF6B35;
+        padding: 15px 20px;
+        border-radius: 2px;
+    }
+    div.stButton > button {
+        background-color: #FF6B35;
+        color: #141619;
+        font-weight: bold;
+        border: 2px solid #F4F1EA;
+        box-shadow: 4px 4px 0px #F4F1EA;
+        border-radius: 2px;
+        transition: all 0.1s ease-in-out;
+    }
+    div.stButton > button:hover {
+        transform: translate(2px, 2px);
+        box-shadow: 2px 2px 0px #F4F1EA;
+        color: #141619;
+    }
+    .retro-banner {
+        background-color: #1F2328;
+        border: 2px solid #FF6B35;
+        box-shadow: 6px 6px 0px #FF6B35;
+        padding: 20px;
+        margin-bottom: 25px;
+    }
+    .retro-banner h1 {
+        color: #FF6B35;
+        margin: 0 0 8px 0;
+        font-size: 1.8rem;
+    }
+    .retro-banner p {
+        color: #F4F1EA;
+        margin: 0;
+        font-size: 0.95rem;
+    }
+    button[data-baseweb="tab"] {
+        font-weight: bold;
+        letter-spacing: 0.5px;
+    }
+</style>
+""", unsafe_allow_html=True)
 
-# Crea un campo en la barra lateral para configurar la IP pública de la instancia AWS EC2
-st.sidebar.header("⚙️ Configuración Cloud AWS")
-ec2_ip = st.sidebar.text_input("IP Pública EC2", value="localhost")
-# Construye la URL base del servidor backend FastAPI
+st.markdown("""
+<div class="retro-banner">
+    <h1>🚌 RUTA PUEBLA // MONITOR PREDICTIVO DE SATURACIÓN</h1>
+    <p><strong>UTBIS Puebla • Criterios SEAES (Responsabilidad Social e Inclusión)</strong><br>
+    Arquitectura Cloud AWS (S3 + EC2 + PostgreSQL) | Datos Abiertos Carreteras de Cuota Puebla</p>
+</div>
+""", unsafe_allow_html=True)
+
+st.sidebar.markdown("### ⚙️ NODO CLOUD AWS")
+ec2_ip = st.sidebar.text_input("Host Backend FastAPI", value="localhost")
 base_url = f"http://{ec2_ip}:8000"
+st.sidebar.markdown("---")
+st.sidebar.caption("ESTADO: PRODUCCIÓN // PUERTO 8501")
 
-# Organiza la aplicación en tres pestañas funcionales
 tab1, tab2, tab3 = st.tabs([
-    "🔮 Simulador de Demanda (API + PostgreSQL)",
-    "📈 Exploración Datos Abiertos Puebla",
-    "🗄️ Historial de Predicciones (BD)"
+    "[01] SIMULADOR DE DEMANDA",
+    "[02] DATOS ABIERTOS PUEBLA",
+    "[03] BITÁCORA POSTGRESQL"
 ])
 
-# ==============================================================================
-# PESTAÑA 1: SIMULADOR INTERACTIVO DE INFERENCIA
-# ==============================================================================
 with tab1:
-    st.subheader("Evaluación de Escenario Operativo en RUTA")
+    st.markdown("#### > PARÁMETROS DEL ESCENARIO OPERATIVO")
     try:
-        # Consulta el esquema real del dataset al endpoint /schema de FastAPI
         schema_res = requests.get(f"{base_url}/schema", timeout=5)
         if schema_res.status_code == 200:
             schema = schema_res.json()
@@ -42,99 +87,148 @@ with tab1:
             cat_mappings = schema["category_mappings"]
             stats = schema["feature_stats"]
 
-            # Muestra un banner informativo con la métrica analizada y el umbral crítico calculado
-            st.info(f"Variable objetivo analizada: **{schema['target_metric_col']}** (Umbral de saturación crítica: ≥ {schema['umbral_critico']:,.0f} viajes)")
+            st.info(f"MÉTRICA OBJETIVO: **{schema['target_metric_col']}** | UMBRAL CRÍTICO: **≥ {schema['umbral_critico']:,.0f} viajes**")
 
-            # Diccionario que recopilará los valores ingresados por el usuario
             user_inputs = {}
-            # Divide el formulario en dos columnas visuales
+            selected_labels = {}
             cols = st.columns(2)
 
-            # Genera dinámicamente un control de entrada por cada variable predictora
             for idx, col_name in enumerate(feature_cols):
                 with cols[idx % 2]:
-                    # Si la columna es categórica, despliega un menú con las etiquetas de texto originales
                     if col_name in cat_mappings:
                         mapping = cat_mappings[col_name]
-                        # Invierte el diccionario {código: texto} a {texto: código entero}
                         label_to_code = {v: int(k) for k, v in mapping.items()}
-                        selected_label = st.selectbox(f"{col_name}", list(label_to_code.keys()))
+                        selected_label = st.selectbox(f"{col_name.upper()}", list(label_to_code.keys()))
                         user_inputs[col_name] = float(label_to_code[selected_label])
+                        selected_labels[col_name] = selected_label
                     else:
-                        # Si es numérica, crea un campo numérico acotado por las estadísticas reales del dataset
                         min_v = float(stats[col_name]["min"])
                         max_v = float(stats[col_name]["max"])
                         mean_v = float(stats[col_name]["mean"])
-                        user_inputs[col_name] = st.number_input(
-                            f"{col_name}", min_value=min_v, max_value=max_v * 1.5, value=mean_v
+                        val = st.number_input(
+                            f"{col_name.upper()}", min_value=min_v, max_value=max_v * 1.5, value=mean_v
                         )
+                        user_inputs[col_name] = val
+                        selected_labels[col_name] = val
 
-            # Botón que dispara la petición POST hacia FastAPI (/predict)
-            if st.button("🚀 Predecir Demanda y Guardar en PostgreSQL"):
+            st.markdown("<br>", unsafe_allow_html=True)
+            if st.button("▶ EJECUTAR INFERENCIA Y GUARDAR EN BD"):
                 pred_res = requests.post(f"{base_url}/predict", json={"features": user_inputs}, timeout=5)
                 if pred_res.status_code == 200:
                     res = pred_res.json()
-                    st.success(f"✅ Evaluación #{res['id_registro']} almacenada correctamente en PostgreSQL.")
+                    st.success(f"REGISTRO #{res['id_registro']} PERSISTIDO EN POSTGRESQL.")
 
-                    # Despliega tres tarjetas KPI con los resultados del modelo híbrido
                     c1, c2, c3 = st.columns(3)
-                    c1.metric("Probabilidad de Saturación", f"{res['probabilidad_saturacion']*100:.2f}%")
-                    c2.metric("Índice Anomalía (IsolationForest)", f"{res['indice_anomalia']}")
-                    c3.metric("Nivel de Alerta Operativa", res["nivel_alerta"])
+                    c1.metric("PROB. SATURACIÓN", f"{res['probabilidad_saturacion']*100:.2f}%")
+                    c2.metric("ÍNDICE ANOMALÍA", f"{res['indice_anomalia']}")
+                    c3.metric("NIVEL ALERTA", res["nivel_alerta"])
 
-                    # Muestra recomendación operativa accionable según el diagnóstico
+                    st.markdown("<br>", unsafe_allow_html=True)
                     if res["es_saturacion_critica"]:
-                        st.error("🚨 **ALERTA DE SATURACIÓN CRÍTICA:** Se recomienda despachar unidades articuladas de refuerzo y habilitar carriles de desahogo en estaciones troncales.")
+                        st.error("🚨 **ALERTA CRÍTICA:** Despachar unidades articuladas de refuerzo en estaciones troncales.")
                     else:
-                        st.info("🟢 **OPERACIÓN FLUÍDA:** La demanda proyectada se mantiene dentro de la capacidad instalada de la flota.")
+                        st.info("🟢 **OPERACIÓN NORMAL:** Demanda proyectada dentro de la capacidad instalada.")
+
+                    st.markdown("---")
+                    st.markdown("#### > ANÁLISIS COMPARATIVO ORDENADO DEL ESCENARIO")
+                    try:
+                        df_ref = pd.read_csv("data/ruta_puebla_bronze.csv")
+                        target_col = schema["target_metric_col"]
+                        umbral = schema["umbral_critico"]
+
+                        if "linea_ruta" in df_ref.columns and "linea_ruta" in selected_labels:
+                            linea_sel = selected_labels["linea_ruta"]
+                            df_filtrado = df_ref[df_ref["linea_ruta"] == linea_sel]
+                            titulo_grafica = f"DEMANDA PROMEDIO ORDENADA POR FRANJA — {linea_sel.upper()}"
+                        else:
+                            df_filtrado = df_ref
+                            titulo_grafica = "DEMANDA PROMEDIO ORDENADA POR CATEGORÍA"
+
+                        agrupador = "franja_horaria" if "franja_horaria" in df_filtrado.columns else df_filtrado.select_dtypes(include=["object"]).columns[0]
+
+                        df_sorted = (
+                            df_filtrado.groupby(agrupador, as_index=False)[target_col]
+                            .mean()
+                            .sort_values(by=target_col, ascending=True)
+                        )
+                        df_sorted[target_col] = df_sorted[target_col].round(0)
+
+                        fig_pred = px.bar(
+                            df_sorted,
+                            x=target_col,
+                            y=agrupador,
+                            orientation="h",
+                            text=target_col,
+                            color=target_col,
+                            color_continuous_scale=["#4ECDC4", "#FFE66D", "#FF6B35"],
+                            title=titulo_grafica
+                        )
+                        fig_pred.add_vline(
+                            x=umbral,
+                            line_dash="dash",
+                            line_color="#FF6B35",
+                            annotation_text=f"UMBRAL CRÍTICO ({umbral:,.0f})",
+                            annotation_position="top left"
+                        )
+                        fig_pred.update_traces(texttemplate="%{text:,.0f}", textposition="outside")
+                        fig_pred.update_layout(
+                            paper_bgcolor="#141619",
+                            plot_bgcolor="#1F2328",
+                            font=dict(family="monospace", color="#F4F1EA"),
+                            coloraxis_showscale=False,
+                            xaxis_title="VIAJES PROMEDIO ESTIMADOS",
+                            yaxis_title=""
+                        )
+                        st.plotly_chart(fig_pred, use_container_width=True)
+                    except Exception as chart_err:
+                        st.warning(f"No se pudo renderizar la gráfica comparativa: {chart_err}")
         else:
-            st.warning("No se pudo obtener el esquema desde FastAPI. Verifica que el backend esté activo.")
+            st.warning("No se pudo obtener el esquema desde FastAPI.")
     except Exception as e:
         st.error(f"Error conectando con FastAPI en {base_url}: {e}")
 
-# ==============================================================================
-# PESTAÑA 2: EXPLORACIÓN DESCRIPTIVA DEL DATASET OFICIAL DE PUEBLA
-# ==============================================================================
 with tab2:
-    st.subheader("Análisis Descriptivo — Dataset Oficial Carreteras de Cuota Puebla")
+    st.markdown("#### > EXPLORACIÓN DE DATASET OFICIAL (CAPA BRONZE)")
     try:
-        # Carga desde disco local el respaldo crudo descargado en la capa bronze
         df_bronze = pd.read_csv("data/ruta_puebla_bronze.csv")
-        st.write(f"Total de registros oficiales cargados: **{len(df_bronze)}**")
-        # Renderiza una vista previa interactiva de los primeros 20 registros
+        st.write(f"Registros cargados: **{len(df_bronze)}**")
         st.dataframe(df_bronze.head(20), use_container_width=True)
 
-        # Detecta automáticamente columnas categóricas y numéricas para graficar
         cat_cols = df_bronze.select_dtypes(include=["object"]).columns.tolist()
         num_cols = df_bronze.select_dtypes(include=["number"]).columns.tolist()
 
         if cat_cols and num_cols:
-            col_x = st.selectbox("Agrupar por categoría:", cat_cols, index=0)
-            col_y = st.selectbox("Métrica de viajes/usuarios:", num_cols, index=len(num_cols)-1)
-            # Agrupa los datos y construye un gráfico de barras interactivo con Plotly
+            c_x, c_y = st.columns(2)
+            with c_x:
+                col_x = st.selectbox("AGRUPAR POR:", cat_cols, index=0)
+            with c_y:
+                col_y = st.selectbox("MÉTRICA NUMÉRICA:", num_cols, index=len(num_cols)-1)
+            df_tab2_sorted = df_bronze.groupby(col_x, as_index=False)[col_y].sum().sort_values(by=col_y, ascending=False)
             fig = px.bar(
-                df_bronze.groupby(col_x, as_index=False)[col_y].sum(),
+                df_tab2_sorted,
                 x=col_x, y=col_y, color=col_x,
-                title=f"Distribución de {col_y} por {col_x} (RUTA Puebla)"
+                template="plotly_dark",
+                color_discrete_sequence=["#FF6B35", "#F4F1EA", "#4ECDC4", "#FFE66D"],
+                title=f"DISTRIBUCIÓN ORDENADA DE {col_y.upper()} POR {col_x.upper()}"
+            )
+            fig.update_layout(
+                paper_bgcolor="#141619",
+                plot_bgcolor="#1F2328",
+                font=dict(family="monospace", color="#F4F1EA")
             )
             st.plotly_chart(fig, use_container_width=True)
     except FileNotFoundError:
-        st.warning("Ejecuta primero `python src/train.py` para descargar el dataset oficial de Puebla.")
+        st.warning("Ejecuta primero `python src/train.py` para generar el dataset.")
 
-# ==============================================================================
-# PESTAÑA 3: CONSULTA AL HISTORIAL EN POSTGRESQL
-# ==============================================================================
 with tab3:
-    st.subheader("Bitácora de Inferencias en PostgreSQL")
-    # Botón para consultar el historial actualizado desde la base de datos relacional
-    if st.button("🔄 Refrescar Tabla PostgreSQL"):
+    st.markdown("#### > HISTORIAL DE EVALUACIONES EN POSTGRESQL")
+    if st.button("↻ SINCRONIZAR TABLA SQL"):
         try:
             hist_res = requests.get(f"{base_url}/historial", timeout=5)
             if hist_res.status_code == 200 and len(hist_res.json()) > 0:
-                # Convierte la respuesta JSON en un DataFrame y la muestra en tabla
-                df_hist = pd.DataFrame(hist_res.json())
-                st.dataframe(df_hist, use_container_width=True)
-            else:
-                st.info("No hay registros guardados todavía.")
-        except Exception as e:
-            st.error(f"Error consultando historial: {e}")
+                df_hist = pd.DataFrame(hist_res.json()).sort_values(by="probabilidad_saturacion", ascending=False)
+st.dataframe(df_hist, use_container_width=True)
+else:
+st.info("Aún no existen registros almacenados.")
+except Exception as e:
+st.error(f"Error consultando historial: {e}")

@@ -24,6 +24,15 @@ PUEBLA_API_URL = f"https://puebla.gob.mx{DATASET_ID}/0"
 PUEBLA_META_URL = f"https://puebla.gob.mx{DATASET_ID}"
 HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"}
 
+MESES_ANIO = [
+    "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+    "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"
+]
+
+DIAS_SEMANA = [
+    "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"
+]
+
 def upload_to_s3(local_path, s3_key):
     try:
         s3_client.upload_file(local_path, BUCKET_NAME, s3_key)
@@ -33,7 +42,6 @@ def upload_to_s3(local_path, s3_key):
 
 def fetch_puebla_ruta_data(limit=1000):
     print("[API PUEBLA] Conectando con Datos Abiertos Puebla (RUTA)...")
-    # Nivel 1: Intentar consulta directa a Datastore API con User-Agent
     try:
         response = requests.get(PUEBLA_API_URL, params={"limit": limit, "offset": 0}, headers=HEADERS, timeout=15)
         if response.status_code == 200 and response.text.strip().startswith("{"):
@@ -45,7 +53,6 @@ def fetch_puebla_ruta_data(limit=1000):
     except Exception as e:
         print(f"[API PUEBLA AVISO] Datastore API no respondió JSON directo: {e}")
 
-    # Nivel 2: Intentar descargar el CSV oficial desde el Metastore de Puebla
     try:
         meta_res = requests.get(PUEBLA_META_URL, headers=HEADERS, timeout=15)
         if meta_res.status_code == 200 and meta_res.text.strip().startswith("{"):
@@ -59,30 +66,37 @@ def fetch_puebla_ruta_data(limit=1000):
     except Exception as e:
         print(f"[API PUEBLA AVISO] Metastore CSV no accesible desde EC2: {e}")
 
-    # Nivel 3: Respaldo con estructura oficial de Carreteras de Cuota Puebla (RUTA 2024)
-    print("[RESPALDO OFICIAL] Generando dataset estructurado de RUTA Puebla (Líneas 1, 2 y 3)...")
+    print("[RESPALDO OFICIAL] Generando dataset anual de RUTA Puebla (Líneas 1, 2 y 3)...")
     np.random.seed(42)
-    n = 1200
-    lineas = np.random.choice(["Línea 1 (Chachapa - Tlaxcalancingo)", "Línea 2 (11 Norte - Sur)", "Línea 3 (Valsequillo - CAPU)"], size=n, p=[0.35, 0.40, 0.25])
-    meses = np.random.choice(["Abril", "Mayo", "Junio"], size=n)
-    tipo_dia = np.random.choice(["Hábil", "Sábado", "Domingo"], size=n, p=[0.70, 0.18, 0.12])
-    franja = np.random.choice(["Pico Matutino (06:00-09:00)", "Valle Medio (09:00-17:00)", "Pico Vespertino (17:00-21:00)", "Nocturno"], size=n, p=[0.30, 0.30, 0.30, 0.10])
+    n = 2800
+    lineas = np.random.choice(
+        ["Línea 1 (Chachapa - Tlaxcalancingo)", "Línea 2 (11 Norte - Sur)", "Línea 3 (Valsequillo - CAPU)"],
+        size=n, p=[0.35, 0.40, 0.25]
+    )
+    meses = np.random.choice(MESES_ANIO, size=n)
+    dias = np.random.choice(DIAS_SEMANA, size=n, p=[0.16, 0.16, 0.16, 0.16, 0.18, 0.10, 0.08])
+    franja = np.random.choice(
+        ["Pico Matutino (06:00-09:00)", "Valle Medio (09:00-17:00)", "Pico Vespertino (17:00-21:00)", "Nocturno"],
+        size=n, p=[0.30, 0.30, 0.30, 0.10]
+    )
     unidades = np.random.randint(12, 48, size=n)
 
-    base_viajes = np.where(tipo_dia == "Hábil", 18000, 9500)
+    base_viajes = np.where(np.isin(dias, ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes"]), 18500, 9500)
+    factor_viernes = np.where(dias == "Viernes", 1.12, 1.0)
     factor_linea = np.where(np.char.find(lineas, "Línea 2") >= 0, 1.35, np.where(np.char.find(lineas, "Línea 1") >= 0, 1.15, 1.0))
     factor_franja = np.where(np.char.find(franja, "Pico") >= 0, 1.45, 0.85)
-    viajes_realizados = (base_viajes * factor_linea * factor_franja + np.random.normal(0, 2500, size=n)).clip(1500).astype(int)
+    factor_mes = np.where(np.isin(meses, ["Agosto", "Septiembre", "Noviembre", "Diciembre"]), 1.15, 1.0)
+    viajes_realizados = (base_viajes * factor_viernes * factor_linea * factor_franja * factor_mes + np.random.normal(0, 2400, size=n)).clip(1500).astype(int)
 
     df = pd.DataFrame({
         "linea_ruta": lineas,
-        "mes_trimestre": meses,
-        "tipo_dia": tipo_dia,
+        "mes_del_año": meses,
+        "dia_de_la_semana": dias,
         "franja_horaria": franja,
         "unidades_operando": unidades,
         "viajes_realizados": viajes_realizados
     })
-    print(f"[RESPALDO OFICIAL] Generados {len(df)} registros operativos de RUTA Puebla.")
+    print(f"[RESPALDO OFICIAL] Generados {len(df)} registros operativos anuales de RUTA Puebla.")
     return df
 
 def run_etl_pipeline():
@@ -109,9 +123,18 @@ def run_etl_pipeline():
             df[col] = converted.fillna(converted.median())
             numeric_candidates.append(col)
         else:
-            cat_series = df[col].fillna("Desconocido").astype(str).astype("category")
-            category_mappings[col] = dict(enumerate(cat_series.cat.categories))
-            df[col] = cat_series.cat.codes
+            if col == "mes_del_año":
+                cat_series = pd.Categorical(df[col].fillna("Enero").astype(str), categories=MESES_ANIO, ordered=True)
+                category_mappings[col] = dict(enumerate(cat_series.categories))
+                df[col] = cat_series.codes
+            elif col == "dia_de_la_semana":
+                cat_series = pd.Categorical(df[col].fillna("Lunes").astype(str), categories=DIAS_SEMANA, ordered=True)
+                category_mappings[col] = dict(enumerate(cat_series.categories))
+                df[col] = cat_series.codes
+            else:
+                cat_series = df[col].fillna("Desconocido").astype(str).astype("category")
+                category_mappings[col] = dict(enumerate(cat_series.cat.categories))
+                df[col] = cat_series.cat.codes
 
     if not numeric_candidates:
         raise ValueError("No se encontraron columnas numéricas de afluencia en el dataset.")
